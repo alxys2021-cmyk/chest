@@ -73,17 +73,27 @@ function fillChest(block, rarity) {
   }
 }
 
+// ==================== ОСНОВНАЯ ФУНКЦИЯ СПАВНА ====================
 function spawnMysteriousChest() {
   const overworld = world.getDimension("overworld");
   const rarity = pickRarity();
   
-  const angle = Math.random() * Math.PI * 2;
-  const distance = getRandomInt(MIN_DISTANCE, MAX_DISTANCE);
-  const x = Math.floor(Math.cos(angle) * distance);
-  const z = Math.floor(Math.sin(angle) * distance);
+  // ТЕСТОВЫЙ РЕЖИМ: Берем позицию первого игрока, чтобы не грузить сервер
+  const players = world.getPlayers();
+  let startX = 0;
+  let startZ = 0;
+  
+  if (players.length > 0) {
+      startX = Math.floor(players[0].location.x);
+      startZ = Math.floor(players[0].location.z);
+  }
+
+  // Спавним в 10 блоках от игрока
+  const x = startX + getRandomInt(-10, 10);
+  const z = startZ + getRandomInt(-10, 10);
 
   let y = 100;
-  for (let scanY = 100; scanY >= 0; scanY--) {
+  for (let scanY = 150; scanY >= -50; scanY--) {
     const blockBelow = overworld.getBlock({ x, y: scanY - 1, z });
     const blockAt = overworld.getBlock({ x, y: scanY, z });
     if (blockBelow && blockAt && blockBelow.typeId !== "minecraft:air" && blockAt.typeId === "minecraft:air") { 
@@ -110,28 +120,24 @@ function spawnMysteriousChest() {
 world.afterEvents.playerSpawn.subscribe((eventData) => {
     const player = eventData.player;
     if (eventData.initialSpawn) {
-        player.sendMessage("§a[Система] Мод «Таинственный Сундук» загружен!");
-        player.sendMessage("§eЧтобы запустить сундук, напиши в чат команду: §a/me start");
+        player.sendMessage("§a[Система] Мод «Таинственный Сундук» загружен! (Тестовый режим)");
+        player.sendMessage("§eНапиши в чат: §a/me start");
     }
 });
 
-// ==================== 2. ЗАПУСК ЧЕРЕЗ ВСТРОЕННУЮ КОМАНДУ /me ====================
-// Мы слушаем событие отправки сообщения ДО того, как сервер его обработает
+// ==================== 2. ЗАПУСК ЧЕРЕЗ КОМАНДУ /me ====================
 system.beforeEvents.startup.subscribe((init) => {
-    // Слушаем все сообщения в чате
     world.beforeEvents.chatSend.subscribe((eventData) => {
         const player = eventData.sender;
         const message = eventData.message.trim().toLowerCase();
 
-        // Если игрок написал /me start (или просто "start", если слэш съелся)
+        // Ловим команду /me start
         if (message === "/me start" || message === "me start") {
-            // Отменяем отправку команды в чат (чтобы никто не видел)
             eventData.cancel = true; 
             
-            // Запускаем скрипт
             system.run(() => {
                 spawnMysteriousChest();
-                player.sendMessage("§a[Событие] Сундук успешно заспавнен!");
+                player.sendMessage("§a[Событие] Сундук заспавнен рядом с тобой!");
             });
         }
     });
