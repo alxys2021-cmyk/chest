@@ -1,4 +1,4 @@
-import { world, system, ItemStack, CommandPermissionLevel, CustomCommandStatus } from "@minecraft/server";
+import { world, system, ItemStack } from "@minecraft/server";
 
 // ==================== Конфигурация ====================
 const EVENT_INTERVAL_TICKS = 30 * 60 * 20;
@@ -110,31 +110,37 @@ function spawnMysteriousChest() {
 world.afterEvents.playerSpawn.subscribe((eventData) => {
     const player = eventData.player;
     if (eventData.initialSpawn) {
-        player.sendMessage("§a[Система] Мод «Таинственный Сундук» успешно загружен и работает!");
+        player.sendMessage("§a[Система] Мод «Таинственный Сундук» загружен!");
+        player.sendMessage("§eЧтобы запустить сундук, напиши в чат команду: §a/me start");
     }
 });
 
-// ==================== 2. Защита от разрушения ====================
+// ==================== 2. ЗАПУСК ЧЕРЕЗ ВСТРОЕННУЮ КОМАНДУ /me ====================
+// Мы слушаем событие отправки сообщения ДО того, как сервер его обработает
+system.beforeEvents.startup.subscribe((init) => {
+    // Слушаем все сообщения в чате
+    world.beforeEvents.chatSend.subscribe((eventData) => {
+        const player = eventData.sender;
+        const message = eventData.message.trim().toLowerCase();
+
+        // Если игрок написал /me start (или просто "start", если слэш съелся)
+        if (message === "/me start" || message === "me start") {
+            // Отменяем отправку команды в чат (чтобы никто не видел)
+            eventData.cancel = true; 
+            
+            // Запускаем скрипт
+            system.run(() => {
+                spawnMysteriousChest();
+                player.sendMessage("§a[Событие] Сундук успешно заспавнен!");
+            });
+        }
+    });
+});
+
+// ==================== 3. Защита от разрушения ====================
 world.beforeEvents.playerBreakBlock.subscribe((eventData) => {
   const { block } = eventData;
   if (protectedChests.has(`${block.x},${block.y},${block.z}`)) eventData.cancel = true;
-});
-
-// ==================== 3. РЕГИСТРАЦИЯ КОМАНДЫ /сундук ====================
-system.beforeEvents.startup.subscribe((init) => {
-  init.customCommandRegistry.registerCommand(
-    {
-      name: "сундук",
-      description: "Запустить событие Таинственный Сундук",
-      permissionLevel: CommandPermissionLevel.Admin, // Только операторы!
-    },
-    (origin) => {
-      system.run(() => {
-        spawnMysteriousChest();
-      });
-      return { status: CustomCommandStatus.Success, message: "§aСобытие Таинственный Сундук запущено!" };
-    }
-  );
 });
 
 // ==================== 4. Автоматический таймер ====================
