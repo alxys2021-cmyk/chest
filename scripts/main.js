@@ -1,4 +1,4 @@
-import { world, system, ItemStack } from "@minecraft/server";
+import { world, system, ItemStack, CommandPermissionLevel, CustomCommandStatus } from "@minecraft/server";
 
 // ==================== Конфигурация ====================
 const EVENT_INTERVAL_TICKS = 30 * 60 * 20;
@@ -106,14 +106,11 @@ function spawnMysteriousChest() {
   world.sendMessage(`${rarity.color}[Таинственный Сундук] ${rarity.name} сундук появился на координатах: X=${x}, Y=${y}, Z=${z}`);
 }
 
-// ==================== 1. ПРИВЕТСТВИЕ ПРИ ВХОДЕ ====================
+// ==================== 1. ПРИВЕТСТВИЕ ====================
 world.afterEvents.playerSpawn.subscribe((eventData) => {
     const player = eventData.player;
     if (eventData.initialSpawn) {
         player.sendMessage("§a[Система] Мод «Таинственный Сундук» успешно загружен и работает!");
-        if (player.hasTag("admin")) {
-            player.sendMessage("§eВы админ! Напишите в чат !сундук, чтобы запустить событие.");
-        }
     }
 });
 
@@ -123,16 +120,21 @@ world.beforeEvents.playerBreakBlock.subscribe((eventData) => {
   if (protectedChests.has(`${block.x},${block.y},${block.z}`)) eventData.cancel = true;
 });
 
-// ==================== 3. Запуск через чат ====================
-world.afterEvents.chatSend.subscribe((eventData) => {
-    const player = eventData.sender;
-    const message = eventData.message.trim().toLowerCase();
-    
-    if (message === "!сундук" && player.hasTag("admin")) {
-        player.sendMessage("§eЗапускаю спавн сундука...");
+// ==================== 3. РЕГИСТРАЦИЯ КОМАНДЫ /сундук ====================
+system.beforeEvents.startup.subscribe((init) => {
+  init.customCommandRegistry.registerCommand(
+    {
+      name: "сундук",
+      description: "Запустить событие Таинственный Сундук",
+      permissionLevel: CommandPermissionLevel.Admin, // Только операторы!
+    },
+    (origin) => {
+      system.run(() => {
         spawnMysteriousChest();
-        player.sendMessage("§aСундук успешно заспавнен! Ищи координаты в общем чате.");
+      });
+      return { status: CustomCommandStatus.Success, message: "§aСобытие Таинственный Сундук запущено!" };
     }
+  );
 });
 
 // ==================== 4. Автоматический таймер ====================
