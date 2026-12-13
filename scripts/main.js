@@ -1,46 +1,37 @@
 import { world, system, ItemStack } from "@minecraft/server";
 
+// Выдаем тег и пишем в чат при входе
 world.afterEvents.playerSpawn.subscribe((eventData) => {
+    const player = eventData.player;
     if (eventData.initialSpawn) {
-        const player = eventData.player;
-        
-        // Выдаем тег АВТОМАТИЧЕСКИ при входе
         player.addTag("admin");
-        
-        player.sendMessage("§a[ТЕСТ] Мод загружен.");
-        player.sendMessage("§eТебе автоматически выдан тег admin.");
-        
-        // Проверяем, видит ли скрипт, что ты ОП
-        if (player.isOp()) {
-            player.sendMessage("§a[ТЕСТ] Скрипт видит, что ты ОП (Оператор).");
-        } else {
-            player.sendMessage("§c[ТЕСТ] Скрипт НЕ видит, что ты ОП. Напиши /op <твой_ник> в консоли Aternos.");
-        }
+        player.sendMessage("§a[ТЕСТ] Мод загружен. Тег admin выдан автоматически.");
     }
 });
 
+// Ловим ломание блока
 world.afterEvents.playerBreakBlock.subscribe((eventData) => {
     const player = eventData.player;
     const block = eventData.block;
     
-    // Ловим ЛЮБОЙ сломанный блок
-    player.sendMessage("§7[Дебаг] Ты сломал блок: " + block.typeId);
+    // Пишем, ЧТО именно ты сломал
+    player.sendMessage("§7[ДЕБАГ] Ты сломал: " + block.typeId);
 
     if (block.typeId === "minecraft:diamond_block") {
-        // Проверяем тег
+        player.sendMessage("§a[УСПЕХ] Это алмазный блок! Проверяю тег...");
+        
         if (player.hasTag("admin")) {
-            player.sendMessage("§a[УСПЕХ] Блок разрушен, тег есть! Спавню сундук под ногами.");
+            player.sendMessage("§a[УСПЕХ] Тег есть! Сундук сейчас появится.");
             
             const x = Math.floor(player.location.x);
-            const y = Math.floor(player.location.y) - 1;
+            const y = Math.floor(player.location.y) + 2; // Ставим на 2 блока выше тебя
             const z = Math.floor(player.location.z);
-            const chestBlock = world.getDimension("overworld").getBlock({ x, y, z });
             
+            const chestBlock = world.getDimension("overworld").getBlock({ x, y, z });
             if (chestBlock) {
                 chestBlock.setType("minecraft:chest");
+                player.sendMessage("§a[УСПЕХ] Сундук поставлен в воздухе над тобой!");
             }
-        } else {
-            player.sendMessage("§c[ОШИБКА] Тег 'admin' не найден.");
         }
     }
 });
