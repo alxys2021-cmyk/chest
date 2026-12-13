@@ -1,10 +1,11 @@
 import { world, system, ItemStack } from "@minecraft/server";
 
 // ==================== Конфигурация ====================
-const EVENT_INTERVAL_TICKS = 30 * 60 * 20;
+const EVENT_INTERVAL_TICKS = 30 * 60 * 20; // 30 минут
 const MIN_DISTANCE = 5000;
 const MAX_DISTANCE = 10000;
 
+// Списки предметов по редкости
 const RARITIES = [
   { id: "common", name: "Обычный", color: "§f", chance: 30, items: [
       { id: "minecraft:iron_ingot", min: 4, max: 16 }, { id: "minecraft:gold_ingot", min: 2, max: 10 },
@@ -44,76 +45,106 @@ const RARITIES = [
   ]}
 ];
 
+// Хранилище координат защищенных сундуков
 const protectedChests = new Set();
 
-function getRandomInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+// ==================== Вспомогательные функции ====================
+function getRandomInt(min, max) { 
+    return Math.floor(Math.random() * (max - min + 1)) + min; 
+}
 
 function pickRarity() {
   let roll = Math.random() * 100;
-  for (const rarity of RARITIES) { roll -= rarity.chance; if (roll <= 0) return rarity; }
+  for (const rarity of RARITIES) { 
+      roll -= rarity.chance; 
+      if (roll <= 0) return rarity; 
+  }
   return RARITIES[0];
 }
 
 function fillChest(block, rarity) {
   const container = block.getComponent("inventory")?.container;
   if (!container) return;
+  
+  // Очистка
   for (let i = 0; i < 27; i++) container.setItem(i, undefined);
+  
+  // Перемешиваем слоты
   let availableSlots = Array.from({length: 27}, (_, i) => i);
   for (let i = availableSlots.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [availableSlots[i], availableSlots[j]] = [availableSlots[j], availableSlots[i]];
   }
+  
+  // Раскидываем предметы
   for (const itemDef of rarity.items) {
     if (availableSlots.length === 0) break;
     const amount = getRandomInt(itemDef.min, itemDef.max);
     const slot = availableSlots.pop();
-    try { container.setItem(slot, new ItemStack(itemDef.id, amount)); } catch (e) {}
+    try { 
+        container.setItem(slot, new ItemStack(itemDef.id, amount)); 
+    } catch (e) {
+        // Пропускаем, если предмета нет в игре
+    }
   }
 }
 
+// ==================== Основная логика спавна ====================
 function spawnMysteriousChest() {
   const overworld = world.getDimension("overworld");
   const rarity = pickRarity();
+  
+  // Координаты
   const angle = Math.random() * Math.PI * 2;
   const distance = getRandomInt(MIN_DISTANCE, MAX_DISTANCE);
   const x = Math.floor(Math.cos(angle) * distance);
   const z = Math.floor(Math.sin(angle) * distance);
 
+  // Поиск высоты
   let y = 100;
   for (let scanY = 100; scanY >= 0; scanY--) {
     const blockBelow = overworld.getBlock({ x, y: scanY - 1, z });
     const blockAt = overworld.getBlock({ x, y: scanY, z });
-    if (blockBelow && blockAt && blockBelow.typeId !== "minecraft:air" && blockAt.typeId === "minecraft:air") { y = scanY; break; }
+    if (blockBelow && blockAt && blockBelow.typeId !== "minecraft:air" && blockAt.typeId === "minecraft:air") { 
+        y = scanY; 
+        break; 
+    }
   }
 
   const chestBlock = overworld.getBlock({ x, y, z });
   if (!chestBlock) return;
 
+  // Ставим сундук
   chestBlock.setType("minecraft:chest");
   protectedChests.add(`${x},${y},${z}`);
 
+  // Заполняем с задержкой в 1 тик
   system.run(() => {
     const placedChest = overworld.getBlock({ x, y, z });
-    if (placedChest && placedChest.typeId === "minecraft:chest") fillChest(placedChest, rarity);
+    if (placedChest && placedChest.typeId === "minecraft:chest") {
+        fillChest(placedChest, rarity);
+    }
   });
 
+  // Оповещение
   world.sendMessage(`${rarity.color}[Таинственный Сундук] ${rarity.name} сундук появился на координатах: X=${x}, Y=${y}, Z=${z}`);
 }
 
-// Защита от разрушения
+// ==================== Защита от разрушения ====================
 world.beforeEvents.playerBreakBlock.subscribe((eventData) => {
   const { block } = eventData;
-  if (protectedChests.has(`${block.x},${block.y},${block.z}`)) eventData.cancel = true;
+  if (protectedChests.has(`${block.x},${block.y},${block.z}`)) {
+      eventData.cancel = true; 
+  }
 });
 
-// ==================== ЗАПУСК ЧЕРЕЗ ТЕГ ====================
-// Если игрок пишет в чат "!сундук", запускается ивент (только для операторов)
+// ==================== Запуск через чат (!сундук) ====================
 world.beforeEvents.chatSend.subscribe((eventData) => {
     const player = eventData.sender;
     const message = eventData.message;
     
-    // Проверяем, что написал именно "!сундук" и что игрок - оператор
-    if (message.trim().toLowerCase() === "!сундук" && player.isOp()) {
+    // Проверяем, что написал "!сундук" и имеет тег "admin"
+    if (message.trim().toLowerCase() === "!сундук" && player.hasTag("admin")) {
         eventData.cancel = true; // Скрываем сообщение из чата
         system.run(() => {
             spawnMysteriousChest();
@@ -122,6 +153,9 @@ world.beforeEvents.chatSend.subscribe((eventData) => {
     }
 });
 
-// Автоматический таймер (каждые 30 минут)
-system.runInterval(() => { spawnMysteriousChest(); }, EVENT_INTERVAL_TICKS);
+// ==================== Автоматический таймер ====================
+system.runInterval(() => { 
+    spawnMysteriousChest(); 
+}, EVENT_INTERVAL_TICKS);
+
 world.sendMessage("§a[Система] Таинственный Сундук активирован. Пишите !сундук в чат (только для админов).");
