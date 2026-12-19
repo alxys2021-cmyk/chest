@@ -1,15 +1,17 @@
 import { world, system, ItemStack } from "@minecraft/server";
 
-// ==================== Конфигурация ====================
-const EVENT_INTERVAL_TICKS = 30 * 60 * 20; 
-const COOLDOWN_TICKS = 3 * 60 * 20; // 3 минуты КД
-const CHEST_LIFETIME_TICKS = 120 * 20; // 120 секунд (2 минуты) жизни сундука
+// ==================== КОНФИГУРАЦИЯ ====================
+const EVENT_INTERVAL_TICKS = 30 * 60 * 20; // 30 минут
+const COOLDOWN_TICKS = 3 * 60 * 20;        // 3 минуты КД
+const CHEST_LIFETIME_MS = 120 * 1000;      // 120 секунд в миллисекундах
+const CHEST_LIFETIME_TICKS = 120 * 20;     // 120 секунд в тиках
 
 const playerCooldowns = new Map();
+const activeChests = new Map(); // key -> expireTime (ms)
 
+// Редкости сундука (без изменений)
 const RARITIES = [
-  { 
-    id: "common", name: "Обычный", color: "§f", chance: 30, items: [
+  { id: "common", name: "Обычный", color: "§f", chance: 30, items: [
       { id: "minecraft:iron_ingot", min: 4, max: 16 }, { id: "minecraft:gold_ingot", min: 2, max: 10 },
       { id: "minecraft:coal", min: 8, max: 24 }, { id: "minecraft:bread", min: 6, max: 16 },
       { id: "minecraft:apple", min: 4, max: 12 }, { id: "minecraft:oak_log", min: 8, max: 20 },
@@ -18,11 +20,9 @@ const RARITIES = [
       { id: "minecraft:copper_ingot", min: 8, max: 20 }, { id: "minecraft:clay_ball", min: 8, max: 16 },
       { id: "minecraft:torch", min: 8, max: 24 }, { id: "minecraft:arrow", min: 8, max: 32 },
       { id: "minecraft:rotten_flesh", min: 4, max: 12 }, { id: "minecraft:feather", min: 4, max: 12 },
-      { id: "minecraft:gunpowder", min: 4, max: 10 }, { id: "minecraft:stone", min: 16, max: 32 },
-      { id: "minecraft:oak_planks", min: 16, max: 32 }, { id: "minecraft:stick", min: 8, max: 16 }
+      { id: "minecraft:gunpowder", min: 4, max: 10 }, { id: "minecraft:stone", min: 16, max: 32 }
   ]},
-  { 
-    id: "uncommon", name: "Необычный", color: "§a", chance: 20, items: [
+  { id: "uncommon", name: "Необычный", color: "§a", chance: 20, items: [
       { id: "minecraft:diamond", min: 2, max: 8 }, { id: "minecraft:emerald", min: 3, max: 12 },
       { id: "minecraft:golden_apple", min: 1, max: 4 }, { id: "minecraft:iron_block", min: 1, max: 3 },
       { id: "minecraft:gold_block", min: 1, max: 2 }, { id: "minecraft:lapis_lazuli", min: 8, max: 24 },
@@ -31,11 +31,9 @@ const RARITIES = [
       { id: "minecraft:iron_sword", min: 1, max: 1 }, { id: "minecraft:iron_pickaxe", min: 1, max: 1 },
       { id: "minecraft:iron_helmet", min: 1, max: 1 }, { id: "minecraft:iron_chestplate", min: 1, max: 1 },
       { id: "minecraft:iron_leggings", min: 1, max: 1 }, { id: "minecraft:iron_boots", min: 1, max: 1 },
-      { id: "minecraft:book", min: 2, max: 8 }, { id: "minecraft:obsidian", min: 4, max: 12 },
-      { id: "minecraft:amethyst_shard", min: 4, max: 12 }, { id: "minecraft:glowstone_dust", min: 8, max: 16 }
+      { id: "minecraft:book", min: 2, max: 8 }, { id: "minecraft:obsidian", min: 4, max: 12 }
   ]},
-  { 
-    id: "rare", name: "Редкий", color: "§b", chance: 20, items: [
+  { id: "rare", name: "Редкий", color: "§b", chance: 20, items: [
       { id: "minecraft:diamond_block", min: 1, max: 3 }, { id: "minecraft:enchanted_golden_apple", min: 1, max: 3 },
       { id: "minecraft:netherite_scrap", min: 2, max: 6 }, { id: "minecraft:emerald_block", min: 1, max: 2 },
       { id: "minecraft:totem_of_undying", min: 1, max: 1 }, { id: "minecraft:shulker_shell", min: 1, max: 3 },
@@ -44,11 +42,9 @@ const RARITIES = [
       { id: "minecraft:diamond_sword", min: 1, max: 1 }, { id: "minecraft:diamond_pickaxe", min: 1, max: 1 },
       { id: "minecraft:diamond_helmet", min: 1, max: 1 }, { id: "minecraft:diamond_chestplate", min: 1, max: 1 },
       { id: "minecraft:diamond_leggings", min: 1, max: 1 }, { id: "minecraft:diamond_boots", min: 1, max: 1 },
-      { id: "minecraft:ender_eye", min: 2, max: 6 }, { id: "minecraft:blaze_rod", min: 4, max: 12 },
-      { id: "minecraft:ghast_tear", min: 2, max: 6 }, { id: "minecraft:phantom_membrane", min: 4, max: 8 }
+      { id: "minecraft:ender_eye", min: 2, max: 6 }, { id: "minecraft:blaze_rod", min: 4, max: 12 }
   ]},
-  { 
-    id: "legendary", name: "Легендарный", color: "§6", chance: 15, items: [
+  { id: "legendary", name: "Легендарный", color: "§6", chance: 15, items: [
       { id: "minecraft:netherite_ingot", min: 2, max: 6 }, { id: "minecraft:enchanted_golden_apple", min: 4, max: 10 },
       { id: "minecraft:diamond_block", min: 4, max: 10 }, { id: "minecraft:netherite_block", min: 1, max: 2 },
       { id: "minecraft:elytra", min: 1, max: 1 }, { id: "minecraft:nether_star", min: 1, max: 2 },
@@ -57,11 +53,9 @@ const RARITIES = [
       { id: "minecraft:enchanted_book", min: 1, max: 2 }, { id: "minecraft:ancient_debris", min: 2, max: 6 },
       { id: "minecraft:netherite_helmet", min: 1, max: 1 }, { id: "minecraft:netherite_chestplate", min: 1, max: 1 },
       { id: "minecraft:netherite_leggings", min: 1, max: 1 }, { id: "minecraft:netherite_boots", min: 1, max: 1 },
-      { id: "minecraft:shulker_box", min: 1, max: 2 }, { id: "minecraft:end_crystal", min: 2, max: 4 },
-      { id: "minecraft:dragon_head", min: 1, max: 1 }, { id: "minecraft:music_disc_pigstep", min: 1, max: 1 }
+      { id: "minecraft:shulker_box", min: 1, max: 2 }, { id: "minecraft:end_crystal", min: 2, max: 4 }
   ]},
-  { 
-    id: "mythic", name: "Мифический", color: "§d", chance: 15, items: [
+  { id: "mythic", name: "Мифический", color: "§d", chance: 15, items: [
       { id: "minecraft:netherite_helmet", min: 1, max: 1 }, { id: "minecraft:netherite_chestplate", min: 1, max: 1 },
       { id: "minecraft:netherite_leggings", min: 1, max: 1 }, { id: "minecraft:netherite_boots", min: 1, max: 1 },
       { id: "minecraft:netherite_sword", min: 1, max: 1 }, { id: "minecraft:netherite_pickaxe", min: 1, max: 1 },
@@ -75,8 +69,7 @@ const RARITIES = [
   ]}
 ];
 
-const activeChests = new Map(); // Храним координаты активных сундуков
-
+// ==================== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ====================
 function getRandomInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
 
 function pickRarity() {
@@ -103,31 +96,31 @@ function fillChest(block, rarity) {
     const amount = getRandomInt(itemDef.min, itemDef.max);
     const slot = availableSlots.pop();
     try { 
-        const item = new ItemStack(itemDef.id, amount);
-        
-        if (rarity.id === "mythic" && Math.random() < 0.015) {
-            const maceItem = new ItemStack("minecraft:mace", 1);
-            if (maceItem) {
-                maceItem.nameTag = "§dБулава Мифического Сундука";
-                if (Math.random() < 0.5) {
-                    maceItem.nameTag = "§5Зачарованная Булава";
-                    maceItem.setLore(["§7В ней чувствуется сила ветра..."]);
-                }
-                container.setItem(slot, maceItem);
-                if (availableSlots.length > 0) {
-                    const windSlot = availableSlots.pop();
-                    try { container.setItem(windSlot, new ItemStack("minecraft:wind_charge", 16)); } catch(e) {}
-                }
-                world.sendMessage("§d[Таинственный Сундук] §eКому-то невероятно повезло! В мифическом сундуке выпала Булава!");
-                continue;
-            }
-        }
-        container.setItem(slot, item); 
+      const item = new ItemStack(itemDef.id, amount);
+      
+      if (rarity.id === "mythic" && Math.random() < 0.015) {
+          const maceItem = new ItemStack("minecraft:mace", 1);
+          if (maceItem) {
+              maceItem.nameTag = "§dБулава Мифического Сундука";
+              if (Math.random() < 0.5) {
+                  maceItem.nameTag = "§5Зачарованная Булава";
+                  maceItem.setLore(["§7В ней чувствуется сила ветра..."]);
+              }
+              container.setItem(slot, maceItem);
+              if (availableSlots.length > 0) {
+                  const windSlot = availableSlots.pop();
+                  try { container.setItem(windSlot, new ItemStack("minecraft:wind_charge", 16)); } catch(e) {}
+              }
+              world.sendMessage("§d[Таинственный Сундук] §eКому-то невероятно повезло! В мифическом сундуке выпала Булава!");
+              continue;
+          }
+      }
+      container.setItem(slot, item); 
     } catch (e) {}
   }
 }
 
-// ==================== СПАВН И УДАЛЕНИЕ СУНДУКА ====================
+// ==================== СПАВН СУНДУКА ====================
 function spawnMysteriousChest(location) {
   const overworld = world.getDimension("overworld");
   const rarity = pickRarity();
@@ -136,46 +129,43 @@ function spawnMysteriousChest(location) {
   const y = location.y;
   const z = location.z;
 
-  // Ставим сундук ровно на место блока
   const chestBlock = overworld.getBlock({ x, y, z });
   if (!chestBlock) return;
 
   chestBlock.setType("minecraft:chest");
+  const key = `${x},${y},${z}`;
+  activeChests.set(key, Date.now() + CHEST_LIFETIME_MS);
 
   system.run(() => {
     const placedChest = overworld.getBlock({ x, y, z });
     if (placedChest && placedChest.typeId === "minecraft:chest") fillChest(placedChest, rarity);
   });
 
-  const chestKey = `${x},${y},${z}`;
-  activeChests.set(chestKey, true);
-
   world.sendMessage(`${rarity.color}[Таинственный Сундук] ${rarity.name} сундук появился на координатах: X=${x}, Y=${y}, Z=${z}`);
   world.sendMessage(`§7У тебя есть 2 минуты, чтобы забрать лут!`);
-
-  // Таймер на удаление сундука через 120 секунд
-  system.runTimeout(() => {
-    const blockToRemove = overworld.getBlock({ x, y, z });
-    if (blockToRemove && blockToRemove.typeId === "minecraft:chest") {
-        // Проверяем, не пустой ли сундук. Если пустой - удаляем. Если полный - оставляем.
-        const container = blockToRemove.getComponent("inventory")?.container;
-        let isEmpty = true;
-        if (container) {
-            for (let i = 0; i < 27; i++) {
-                if (container.getItem(i)) { isEmpty = false; break; }
-            }
-        }
-        
-        if (isEmpty) {
-            blockToRemove.setType("minecraft:air");
-            activeChests.delete(chestKey);
-            world.sendMessage(`§7[Таинственный Сундук] Время вышло! Пустой сундук исчез.`);
-        } else {
-            world.sendMessage(`§7[Таинственный Сундук] Время вышло, но сундук не пуст, поэтому он остался.`);
-        }
-    }
-  }, CHEST_LIFETIME_TICKS);
 }
+
+// ==================== ТИКЕР ДЛЯ УДАЛЕНИЯ (РАЗ В СЕКУНДУ) ====================
+system.runInterval(() => {
+  const overworld = world.getDimension("overworld");
+  const now = Date.now();
+
+  for (const [key, expireTime] of activeChests.entries()) {
+    if (now >= expireTime) {
+      const [x, y, z] = key.split(",").map(Number);
+      const block = overworld.getBlock({ x, y, z });
+      
+      if (block && block.typeId === "minecraft:chest") {
+        block.setType("minecraft:air");
+        activeChests.delete(key);
+        world.sendMessage(`§7[Таинственный Сундук] Время вышло! Сундук исчез.`);
+      } else {
+        // Если блок уже не сундук (кто-то сломал или чанк не загружен), удаляем из списка
+        activeChests.delete(key);
+      }
+    }
+  }
+}, 20); // каждую секунду
 
 // ==================== 1. ПРИВЕТСТВИЕ ====================
 world.afterEvents.playerSpawn.subscribe((eventData) => {
@@ -183,20 +173,17 @@ world.afterEvents.playerSpawn.subscribe((eventData) => {
     if (eventData.initialSpawn) {
         player.addTag("admin"); 
         player.sendMessage("§a[Система] Мод «Таинственный Сундук» загружен!");
-        player.sendMessage("§eПоставь §bАлмазный Блок§e, чтобы на его месте появился сундук (КД: 3 минуты).");
+        player.sendMessage("§eПоставь §bАлмазный Блок§e, чтобы запустить ивент (КД: 3 минуты).");
     }
 });
 
-// ==================== 2. ЗАПУСК ПРИ ПОСТАНОВКЕ БЛОКА ====================
+// ==================== 2. РУЧНОЙ ЗАПУСК ====================
 world.afterEvents.playerPlaceBlock.subscribe((eventData) => {
     const player = eventData.player;
     const block = eventData.block;
     
     if (block.typeId === "minecraft:diamond_block") {
-        // Запоминаем координаты блока ДО того, как его удалим
         const blockLocation = { x: block.x, y: block.y, z: block.z };
-        
-        // Удаляем алмазный блок
         block.setType("minecraft:air"); 
 
         if (!player.hasTag("admin")) {
@@ -214,16 +201,15 @@ world.afterEvents.playerPlaceBlock.subscribe((eventData) => {
         }
 
         playerCooldowns.set(player.id, currentTime);
-        player.sendMessage("§aВы поставили Алмазный Блок. На его месте появляется сундук!");
+        player.sendMessage("§aВы поставили Алмазный Блок. Сундук появляется!");
         
-        // Спавним сундук ровно на месте блока
         system.run(() => {
             spawnMysteriousChest(blockLocation);
         });
     }
 });
 
-// ==================== 3. Защита от разрушения сундука ====================
+// ==================== 3. ЗАЩИТА СУНДУКА ====================
 world.beforeEvents.playerBreakBlock.subscribe((eventData) => {
   const { block } = eventData;
   const key = `${block.x},${block.y},${block.z}`;
@@ -233,19 +219,16 @@ world.beforeEvents.playerBreakBlock.subscribe((eventData) => {
   }
 });
 
-// ==================== 4. Автоматический таймер ====================
-// Автоматический спавн каждые 30 минут
-system.runInterval(() => { 
+// ==================== 4. АВТОМАТИЧЕСКИЙ ТАЙМЕР (КАЖДЫЕ 30 МИН) ====================
+system.runInterval(() => {
     const players = world.getPlayers();
+    const overworld = world.getDimension("overworld");
+
+    let spawnLocation;
     if (players.length > 0) {
         const player = players[0];
-        // Берем случайное место в радиусе 30 блоков от игрока
         const x = Math.floor(player.location.x) + getRandomInt(-30, 30);
         const z = Math.floor(player.location.z) + getRandomInt(-30, 30);
-        const y = Math.floor(player.location.y);
-        
-        // Проверяем, что там есть земля
-        const overworld = world.getDimension("overworld");
         let groundY = -1;
         for (let scanY = 100; scanY >= 0; scanY--) {
             const blockBelow = overworld.getBlock({ x, y: scanY - 1, z });
@@ -255,9 +238,10 @@ system.runInterval(() => {
                 break; 
             }
         }
-        
-        if (groundY !== -1) {
-            spawnMysteriousChest({ x: x, y: groundY, z: z });
-        }
+        spawnLocation = { x, y: groundY !== -1 ? groundY : 70, z };
+    } else {
+        spawnLocation = { x: 0, y: 100, z: 0 };
     }
+
+    spawnMysteriousChest(spawnLocation);
 }, EVENT_INTERVAL_TICKS);
